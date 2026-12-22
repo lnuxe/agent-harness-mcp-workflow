@@ -1,0 +1,179 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Agent × MCP 双链路工作流手册（脱敏版）</title><style>
+:root{--bg:#0f1115;--card:#161a21;--fg:#e6e8ec;--mut:#9aa3ad;--acc:#7cc4ff;--line:#262c36}
+@media (prefers-color-scheme: light){:root{--bg:#f7f8fa;--card:#fff;--fg:#1f2430;--mut:#5b6472;--acc:#0b6bcb;--line:#e5e8ee}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 -apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif}
+main{max-width:980px;margin:0 auto;padding:48px 24px 96px}
+h1{font-size:30px;letter-spacing:.5px}h2{margin-top:44px;padding-bottom:8px;border-bottom:1px solid var(--line)}h3{margin-top:28px}
+code{background:var(--card);padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto}
+pre code{background:none;padding:0;font-size:13px;line-height:1.6}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--card);font-weight:600}
+blockquote{border-left:3px solid var(--acc);margin:16px 0;padding:2px 0 2px 14px;color:var(--mut)}
+ul,ol{padding-left:22px}a{color:var(--acc)}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:24px 0}
+.toc a{display:inline-block;margin:2px 12px 2px 0}
+.badge{display:inline-block;font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin-right:8px}
+</style></head><body><main><p><span class="badge">公开脱敏版</span><span class="badge">DSH harness + MCP</span><span class="badge">图像 / 视频 双链路</span></p><h1>AI Agent × MCP 双链路工作流手册</h1><p>本机 harness 当工位，MCP 当云工厂：<strong>云上批量生产，本机负责算、审、拼、后期、打包。</strong>本文含图像/素材链路与 AIGC 视频链路两版，流程与踩坑均实测。已隐去本机路径与账号、内网域名、网关与 MCP 服务名、模型名称与模型 ID、项目 ID 与凭证变量名。</p><div class="toc"><strong>目录</strong><br>
+<a href="#图像-素材链路工作流-公开脱敏版">① 图像 / 素材链路</a>
+<a href="#aigc-视频链路工作流-公开脱敏版">② AIGC 视频链路</a>
+<a href="#两版对照一页速记">③ 两版对照速记</a></div>
+<h1 id="图像-素材链路工作流-公开脱敏版-">图像 / 素材链路工作流（公开脱敏版）</h1>
+<blockquote>说明：本文为公开发布版本，已隐去本机路径与账号、内网域名、网关与 MCP 服务名、模型名称与模型 ID、项目/画布 ID、凭证变量名。</blockquote>
+<blockquote>结构与流程保持原样，可对照自己环境替换占位符。</blockquote>
+<p>更新时间：2026-12-22 ｜ 环境：macOS 本机 ｜ 对象：DSH <code>web</code> profile + WorkRally MCP</p>
+<h2 id="0-一句话说清楚">0. 一句话说清楚</h2>
+<p>DSH 是<strong>工位</strong>：我在这儿思考、写代码、跑命令、动文件、存会话；WorkRally MCP 是<strong>外面的云工厂</strong>：出图、出视频、存媒资、管资产库、查知识库。</p>
+<p>两边接上之后，我的打法固定成一句话：<strong>云上批量生产，本机负责算、审、拼、打包</strong>。</p>
+<h2 id="1-三个角色-先分清谁管什么">1. 三个角色，先分清谁管什么</h2>
+<table><thead><tr><th>角色</th><th>真身</th><th>干什么</th><th>怎么接上的</th></tr></thead><tbody><tr><td>工位 / 大脑</td><td><code>deepseek-harness</code>（本机仓库）</td><td>对话、写代码、跑 bash、读写文件、会话持久化</td><td>你打开的本机 App，GUI 在 <code>http://127.0.0.1:3080</code></td></tr><tr><td>唯一的手</td><td>DSH 的 <code>ptc</code> 运行时（<code>run_code</code>）</td><td>我只能直接调这一个工具，其它全在它内部 <code>await tools.xxx(...)</code></td><td>agent preset 选 <code>ptc</code></td></tr><tr><td>云工厂</td><td>WorkRally MCP（插件 <code>dsh-workrally@0.3.0</code>）</td><td>生图/生视频/超分/3D、媒资、资产库、知识库、企业额度与成员</td><td>插件随 DSH 启动自动注册，登录一次就长期可用</td></tr></tbody></table>
+<h2 id="2-DSH-侧的配置-都是真路径-">2. DSH 侧的配置（都是真路径）</h2>
+<pre><code>仓库      ~/Desktop/01-AI-Tools-and-Agent/deepseek-harness
+profile   ~/.dsh/profiles/web/          (web 界面用这个，另一个是 headless)
+主配置     ~/.dsh/profiles/web/cordis.yml
+覆盖补丁   ~/.dsh/profiles/web/cordis.patch.yml   ← 真正改东西的地方（764 行）
+依赖       ~/.dsh/profiles/web/package.json       ← dsh-workrally@^0.3.0
+凭据       ~/.dsh/.credentials.yaml              ← 所有 Key 和 OAuth 令牌都在这儿
+技能       ~/.agents/skills/   +   插件自带 skills（见 §5）</code></pre>
+<h3 id="2-1-覆盖补丁里都有什么-口语版-">2.1 覆盖补丁里都有什么（口语版）</h3>
+<pre><code>- id: locale          # 界面语言：zh
+- id: ui-theme        # 主题：light
+- id: agent-preset-registry
+  config:
+    default: standard
+    selectedDefault: ptc     # ★ run_code 这条命就是它给的
+- id: llm-pi-ai              # ★ 模型 provider（见 §3）
+- id: dsh-workrally          # ★ WorkRally MCP（插件自带，见 §4）
+- id: dsh-autoglm            # 手机 Agent MCP（本机 Python 脚本）
+- id: dsh-tapd                # TAPD MCP（HTTP 直连）</code></pre>
+<h3 id="2-2-改配置怎么改">2.2 改配置怎么改</h3>
+<ul><li>加/改 MCP：编辑 <code>cordis.patch.yml</code> 里的 <code>insert</code> 段，或在 profile 下 <code>pnpm add &lt;包&gt;</code>。</li><li>改完要<strong>重启 DSH</strong>才生效（模型与 MCP 都是启动时读的）。</li><li>备份习惯：目录里能看到 <code>.bak-20261019-boxai</code>、<code>.bak-20261218-autoglm-mcp</code> 这种自动留档，出问题就回滚它。</li></ul>
+<h2 id="3-模型配置-provider-是重点-">3. 模型配置（provider 是重点）</h2>
+<p>补丁里现在的 <code>llm-pi-ai.providers</code> 有两个自建网关，都是 OpenAI 兼容协议：</p>
+<pre><code>gateway-a:                       # 公司 LiteLLM 网关
+  apiKeyEnv: &lt;KEY_ENV_VAR&gt;
+  api: openai-completions
+  baseURL: &lt;GATEWAY_BASE&gt;/v1
+  models:
+    - &lt;TEXT_MODEL_ID&gt;            # 带 reasoning，纯文本
+    - &lt;TEXT_MODEL_ID&gt;          # 文本 + 图片（看图靠它）
+    - &lt;TEXT_MODEL_ID&gt;
+    - &lt;TEXT_MODEL_ID&gt;
+
+gateway-b:                     # 本机网关
+  apiKeyEnv: &lt;KEY_ENV_VAR&gt;
+  baseURL: http://127.0.0.1:18080/v1
+  defaultContextWindow: 262144
+  defaultMaxTokens: 8192
+  timeoutMs: 600000
+  models: &lt;TEXT_MODEL_ID&gt; / &lt;TEXT_MODEL_ID&gt; / &lt;TEXT_MODEL_ID&gt; ...</code></pre>
+<p>要点：</p>
+<ol><li><strong>Key 不写在 yml 里</strong>，只写 <code>apiKeyEnv</code>；真值在 <code>~/.dsh/.credentials.yaml</code>（键：<code>&lt;KEY_ENV_VAR&gt;</code>、<code>&lt;KEY_ENV_VAR&gt;</code>、<code>&lt;KEY_ENV_VAR&gt;</code>、<code>&lt;KEY_ENV_VAR&gt;</code>、<code>&lt;KEY_ENV_VAR&gt;</code>）。</li><li><strong>能不能看图取决于模型</strong>：<code>input</code> 里带 <code>image</code> 的才看得到图。会话中途换模型会重开一轮，之前能看图的模型切到纯文本模型时，<code>read_image</code> 会直接报错。</li><li>还有一路 <code>&lt;PHONE_AGENT_MODEL&gt;</code>（<code>&lt;PHONE_AGENT_GATEWAY&gt;</code>），专给手机 Agent 用。</li></ol>
+<h3 id="3-1-自检-怎么确认-模型清单是从你这份-config-读的-">3.1 自检：怎么确认「模型清单是从你这份 config 读的」</h3>
+<p>任何 harness 接网关只认三个面，DSH 的对应关系是：</p>
+<table><thead><tr><th>面</th><th>含义</th><th>DSH 里的位置</th></tr></thead><tbody><tr><td>① Endpoint</td><td>请求发到哪</td><td>provider 段的 <code>baseURL</code></td></tr><tr><td>② 凭证</td><td>用什么身份</td><td>同段 <code>apiKeyEnv</code>（只写变量名，值在 <code>.credentials.yaml</code>）</td></tr><tr><td>③ 模型清单</td><td>选择器里能选哪些</td><td>同段 <code>models[]</code> 数组</td></tr></tbody></table>
+<p>验证顺序（由浅到深，最后一步才是硬证据）：</p>
+<pre><code># 1) 网关活着吗
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/healthz
+curl -s http://127.0.0.1:18080/v1/models | head -c 300
+
+# 2) 列表里有 ≠ 能用：逐个发真请求（防占位/没额度/上游 404）
+npm i -g 无必要; node &lt;skill&gt;/scripts/gateway-probe.mjs http://127.0.0.1:18080 &lt;TEXT_MODEL_ID&gt;</code></pre>
+<p>3) <strong>硬证据</strong>：会话事件里 <code>provider id</code> 是你自己的（不是官方）——比 UI 截图可靠。</p>
+<p>4) <strong>端到端</strong>：只发一句'你好'不算通过，要跑到 harness 真的执行一次工具调用（多轮）。</p>
+<p>DSH 的风险档最低：它依赖的是<strong>自己的插件 schema</strong>，overlay 在<strong>加载时就会校验</strong>，写错直接报，不会静默失效。</p>
+<h3 id="3-2-版本漂移与回滚">3.2 版本漂移与回滚</h3>
+<ul><li>patch 版本一般不动配置面（静默）；minor 会提示；major 直接重走一遍发现流程，别凭印象打补丁。</li><li>回滚靠 profile 目录里的自动留档：<code>.bak-20261019-boxai</code>、<code>.bak-20261201-114741-modelrefresh</code>、<code>.bak-20261203-140721</code>、<code>.bak-20261218-autoglm-mcp</code>，改坏了就把 <code>.bak-*</code> 盖回去再重启。</li><li>完整方法论见技能 <code>llm-gateway-injection</code>（五家 harness 对照 + 各家 references，DSH 那份是 <code>references/dsh.md</code>）。</li></ul>
+<h2 id="4-WorkRally-MCP-是怎么挂上来的">4. WorkRally MCP 是怎么挂上来的</h2>
+<p>它<strong>不是</strong>你手写的 server 配置，而是插件自带的：</p>
+<pre><code># ~/.dsh/profiles/web/node_modules/.../dsh-workrally/cordis.patch.yml
+# WorkRally MCP 随插件注册：在工作台登录一次，令牌存入 DSH 凭据存储并自动续期。
+- insert:
+    - id: dsh-workrally
+      name: dsh-workrally
+      config:
+        serverNames: [workrally, workrally1]</code></pre>
+<p>所以本会话里能直接用的 MCP server 是这三个：</p>
+<table><thead><tr><th>server</th><th>来源</th><th>说明</th></tr></thead><tbody><tr><td><code>workrally</code></td><td>插件</td><td>主通道，生图/媒资/画布/知识库/企业全套</td></tr><tr><td><code>workrally1</code></td><td>插件</td><td>同一插件注册的第二个名字</td></tr><tr><td><code>autoglm</code></td><td>本机脚本 <code>~/Developer/glm/scripts/autoglm_mcp_server.py</code></td><td>真机自动化：截图、跑用例、视频缺陷分析</td></tr><tr><td><code>tapd_mcp_http</code></td><td><code>&lt;TAPD_MCP_URL&gt;</code></td><td>取 token 的骚操作：从 <code>&lt;OTHER_HARNESS&gt;/mcp.json</code> 读 <code>X-Tapd-Access-Token</code></td></tr></tbody></table>
+<p><strong>登录态</strong>：<code>~/.dsh/.credentials.yaml</code> 里有 <code>records[].payload</code> 存着 <code>clientId / accessToken / refreshToken / expiresAt</code> —— 这就是 WorkRally 的 OAuth 令牌，过期自动刷。所以<strong>不用每次贴 token</strong>，只在工作台登录一次。</p>
+<p><strong>插件自带 10 个技能</strong>（<code>lib/skills/index.json</code>）：<code>workrally-brand-film-pipeline</code>、<code>workrally-batch-image-gen</code>、<code>workrally-asset-qc</code>、<code>workrally-ref-image-cos-upload</code>、<code>workrally-canvas-organizer</code>、<code>workrally-game-art-flowchart-example</code>、<code>asset-style-selector</code>、<code>short-drama-script-authoring</code>、<code>agency-ad-preproduction</code>、<code>ffmpeg-burn-subtitles-pil</code>。</p>
+<p><strong>本地缓存</strong>：<code>~/.dsh/workrally-gallery-v2.json</code>、<code>~/.dsh/workrally-tasks-v1.json</code>。</p>
+<h2 id="5-WorkRally-MCP-工具全景-按家族记-">5. WorkRally MCP 工具全景（按家族记）</h2>
+<p>调用方式统一是 <code>await tools<a href="{...}">"mcp__workrally__&lt;工具名&gt;"</a></code>。</p>
+<table><thead><tr><th>家族</th><th>关键工具</th><th>记忆点</th></tr></thead><tbody><tr><td>项目</td><td><code>project_list / project_detail / project_create / series_*</code></td><td><strong>所有素材必须挂一个短番项目</strong>，不指定就找'默认项目'</td></tr><tr><td>媒资</td><td><code>asset_create / asset_search / asset_detail / asset_update / get_upload_token</code></td><td>上传三步：取凭证 → 直传 COS → <code>asset_create</code></td></tr><tr><td>画布</td><td><code>canvas_manage / canvas_generate_image / canvas_generate_video / canvas_generate_audio / canvas_get_task / canvas_show_image</code></td><td>生图生视频前<strong>必须先拉模型列表</strong>；生视频付费，会话首次要确认</td></tr><tr><td>超分 / 3D</td><td><code>canvas_upscale_config → upscale_image/video</code>、<code>canvas_3d_model_list → generate_3d</code></td><td>超分模型跟生图模型不是一套，别混填</td></tr><tr><td>提示词</td><td><code>canvas_gen_content_model_list → canvas_optimize_prompt</code></td><td>产物是<strong>文本</strong>（<code>output_text</code>），不是图</td></tr><tr><td>资产库</td><td><code>material_manage / role_detail</code></td><td>角色/道具/场景树；<code>role_id</code> 不带 <code>_0</code> 后缀</td></tr><tr><td>场次</td><td><code>shotlist_manage / shotlist_model_list / shotlist_generate_* / shotlist_get_result</code></td><td>场次批量制作，配置写进 <code>extra.gen_config</code></td></tr><tr><td>知识库</td><td><code>kb_list / kb_card_list / kb_search / kb_search_batch / kb_raw_create</code></td><td>写入是<strong>逐级一问一答</strong>，不许合并提问；载荷只能 <code>asset_id</code> 或 <code>content</code></td></tr><tr><td>企业</td><td><code>corp_member_* / corp_quota_* / corp_app_acl_*</code></td><td>写操作必须先确认，<code>user_id</code> 原样用</td></tr><tr><td>地址</td><td><code>workrally_url(action=build)</code></td><td><strong>只能用它生成链接</strong>，自己拼一定错</td></tr></tbody></table>
+<h2 id="6-两边怎么协作-一条固定的八步流水">6. 两边怎么协作：一条固定的八步流水</h2>
+<pre><code>① 本机准备素材        本地图片先落到磁盘（/tmp 或项目目录），文件名别带怪字符
+② 取 COS 凭证          get_upload_token(file_exts=[...])，一次拿多把，一文件一把
+③ 直传 COS            python3 /tmp/cos_put.py --secret-id --secret-key --token --bucket --region --key --file
+                       （不设 Content-Type；用返回的 file_url 当 asset_url）
+④ 当参考图 or 入库     input_images 只认 &lt;CDN_HOST&gt; 或 /s/ 短链；COS 裸域名会被拦
+⑤ 提交生成            canvas_generate_image(...) 立即返回 task_ids（fire-and-forget）
+⑥ 轮询                canvas_get_task(task_id) 看 state：1 排队 / 2 运行 / 4 成功 / 5 失败 / 6 取消
+⑦ 下载 + 质检         asset_detail 拿 /s 短链 → curl -L 落地；PIL 校验完整性；OCR 查水印/文字
+⑧ 本机处理 + 归档     调色/裁边/叠中文/拼总览 → 登记 JSON → 进交付包 → 重打 UTF-8 zip</code></pre>
+<h3 id="6-1-为什么这么设计">6.1 为什么这么设计</h3>
+<ul><li><strong>fire-and-forget</strong>：提交不阻塞，所以能一次灌几十个任务，然后并发轮询。</li><li><strong>本机补齐云端做不到的事</strong>：中文排版、毫米级定位、像素级调色、OCR 复核、打包。AI 出的图里<strong>不许有文字</strong>（它写不对中文），文字一律本机叠。</li><li><strong>短链当交付</strong>：<code>&lt;PLATFORM_HOST&gt;/s/&lt;SHORT_ID&gt;</code> 约 10 小时有效，给人看/下载最方便；本机路径对方不一定能访问。</li></ul>
+<h2 id="7-本机工具链-云工厂之外的半边天-">7. 本机工具链（云工厂之外的半边天）</h2>
+<table><thead><tr><th>工具</th><th>用途</th><th>关键坑</th></tr></thead><tbody><tr><td><code>python3</code> + <strong>PIL 13.0.0</strong></td><td>裁切、拼接、调色、总览图、完整性校验</td><td>没装 numpy/scipy/cv2；<code>PingFang.ttc</code> 打不开，中文用 Hiragino Sans GB</td></tr><tr><td>Chrome headless</td><td>HTML → 毫米级大图截图、超大画布渲染</td><td><code>--force-device-scale-factor</code>；CSS 换算 <strong>1 mm = 4.5 px</strong></td></tr><tr><td>macOS Vision（<code>swiftc</code> 编的 OCR）</td><td>查画面里有没有文字/水印</td><td>竖排读不出，相邻字会并成一行</td></tr><tr><td><code>curl</code> + COS v5 签名 <code>cos_put.py</code></td><td>本机文件变公网 URL</td><td>签名只签 <code>host</code> 头；上传失败先别重取凭证</td></tr><tr><td><code>sips</code> / <code>potrace</code></td><td>图片格式、位图转矢量</td><td>potrace 描摹保真度不够，别指望它做插图</td></tr><tr><td>打包脚本</td><td>预览图 + BOM CSV + UTF-8 zip</td><td><code>ditto</code> 不置 UTF-8 标志位 → Windows 乱码，必须用 Python <code>zipfile</code></td></tr></tbody></table>
+<h2 id="8-踩过的坑-照抄能省半天-">8. 踩过的坑（照抄能省半天）</h2>
+<ol><li><strong><code>upload_file</code> 读不到本机路径</strong> —— MCP 跑在隔离环境里。改用 <code>get_upload_token</code> + 本地直传（插件技能 <code>workrally-ref-image-cos-upload</code> 就是干这个的）。</li><li><strong>COS 裸域名不能当参考图</strong> —— <code>input_images</code> / <code>asset_url</code> 只认 <code>&lt;CDN_HOST&gt;</code> 或 <code>/s/</code> 短链，<code>*.myqcloud.com</code> 直接报安全限制。</li><li><strong>凭证里的 <code>file_url</code> 才是对的 URL</strong> —— 别自己拿 host 拼。</li><li><strong>参考图里带中文标题/图例会被内容过滤拦</strong> —— 报'输入图片敏感'。裁掉标题栏和图例再上传就过（实测有效）。</li><li><strong>模型 ID 必须动态拉</strong> —— 每个环境不一样，硬编码必挂。</li><li><strong>生视频是付费能力</strong> —— 会话里第一次必须先报参数拿确认，别默认挑贵的、别擅自加时长/条数。</li><li><strong><code>run_code</code> 有 120 秒上限</strong> —— 超时的 bash 会被提升成后台 job，用 <code>job_list</code> / <code>job_output</code> 收；<code>job_output(wait:true)</code> 别贴到上限。</li><li><strong><code>read_image</code> 依赖模型看图能力</strong> —— 纯文本模型直接报 <code>does not declare image input</code>。</li><li><strong><code>canvas_get_task</code> 的字段名别猜</strong> —— 状态在 <code>structuredContent</code>（<code>kind/status/progress/media_type/task_ids/assets</code>）；素材 URL 在 <code>content</code> 的 JSON 文本里。</li><li><strong>别连续回传大图</strong> —— 会 400 <code>Request Entity Too Large</code>。检查图靠指标（OCR、色值、像素统计）而不是反复贴原图。</li><li><strong>PIL 写中文的引号问题</strong> —— 生成 Python 脚本时别用 TS 模板串拼 <code>\n</code>，用数组 + <code>String.fromCharCode(10)</code>。</li><li><strong>知识库写操作不可撤销</strong> —— MCP 没有删除工具，写错要去 Web 端删；所以必须逐级确认。</li></ol>
+<h2 id="9-新项目起手式-照这个清单走-">9. 新项目起手式（照这个清单走）</h2>
+<pre><code>1) 确认模型能看图（需要 OCR/PIL 判图时）
+2) who_am_i 确认登录态；kb_list 确认知识库权限（要用到才查）
+3) project_list 找'默认项目' 或 project_create 建项目，拿到 project_id
+4) 拉一次 canvas_image_model_list / video_provider_config，把模型 ID 落盘成 JSON
+5) 本地素材集中到工作目录，命名统一；要当参考图的先上传拿 file_url
+6) 提交任务（分批 ≤4，间隔 sleep）→ 轮询 → 下载 → PIL 校验 → OCR 复核
+7) 本机做中文叠加/调色/毫米排版；登记台账 JSON（asset_id + task_id + 短链）
+8) 打包：预览图 + BOM CSV + UTF-8 zip（用 skill asset-pack-delivery 的脚本）</code></pre>
+<h2 id="10-本项目的固定-ID-换环境要重新拉-">10. 本项目的固定 ID（换环境要重新拉）</h2>
+<pre><code>短番项目  &lt;PROJECT_ID&gt;     (默认项目)
+画布      &lt;CANVAS_ID&gt;     (无限画布)
+生图模型  &lt;MODEL_ID&gt;  &lt;IMAGE_MODEL_NAME&gt;         (参考图上限 16，分辨率 1K/2K/4K)
+备用模型  &lt;MODEL_ID&gt;  &lt;IMAGE_MODEL_NAME&gt;、&lt;MODEL_ID&gt; &lt;IMAGE_MODEL_NAME&gt;、&lt;MODEL_ID&gt; &lt;IMAGE_MODEL_NAME&gt;
+平台页面  画布 /toolbox/canvas/&lt;画布ID&gt;；画布管理 /toolbox/canvas-manager；媒资 /resources；
+          资产库 /cloud；项目管理 /project；场次 /shot   （链接一律用 workrally_url(action=build) 生成）</code></pre>
+<h2 id="附-三个-MCP-的分工速记">附：三个 MCP 的分工速记</h2>
+<ul><li><strong>workrally</strong>：干活（生成 + 资产 + 知识库）。你不问我我就默认用这个。</li><li><strong>autoglm</strong>：真机（安卓/iOS 截图、跑巡检用例、录屏缺陷定位）。</li></ul>
+<h1 id="AIGC-视频链路工作流-公开脱敏版-">AIGC 视频链路工作流（公开脱敏版）</h1>
+<blockquote>说明：与图像版同一套方法，文章已隐去本机路径与账号、内网域名、网关与 MCP 服务名、模型名称与模型 ID、项目/画布 ID、凭证变量名。占位符请对照自己环境替换。</blockquote>
+<h2 id="0-一句话">0. 一句话</h2>
+<p>视频链路比图像链路多了三件事：<strong>一致性</strong>（首尾帧/参考主体）、<strong>时间</strong>（时长、时长档位、延长）、<strong>后期</strong>（超分、配音、字幕、成片）。</p>
+<p>所以我把它拆成两道流水：<strong>先资产后视频</strong>（先把角色/场景图钉死），<strong>先样片后正片</strong>（先用便宜档位试，满意再转正片）。</p>
+<h2 id="1-角色分工">1. 角色分工</h2>
+<table><thead><tr><th>角色</th><th>干什么</th><th>对应载体</th></tr></thead><tbody><tr><td>工位/大脑</td><td>写分镜、算时间轴、拼参数、审素材、跑本机后期</td><td>DSH harness（<code>run_code</code> 是唯一的手）</td></tr><tr><td>云工厂</td><td>出图、出视频、超分、配音配乐、入库</td><td>MCP 工具族（下表）</td></tr><tr><td>本机后期</td><td>烧字幕、混音、拼片、打包</td><td><code>ffmpeg</code> + <code>PIL</code> + 脚本</td></tr></tbody></table>
+<h2 id="2-视频侧工具族-按链路顺序记-">2. 视频侧工具族（按链路顺序记）</h2>
+<table><thead><tr><th>环节</th><th>工具</th><th>关键约束</th></tr></thead><tbody><tr><td>拉模型</td><td><code>canvas_video_provider_config</code></td><td><strong>先拉再选</strong>，模型 ID 与环境相关，禁硬编码</td></tr><tr><td>出视频</td><td><code>canvas_generate_video(model, mode, duration, resolution, count)</code></td><td><strong>付费</strong>；六种驱动模式见 §3；会话首次必须确认参数</td></tr><tr><td>查进度</td><td><code>canvas_get_task</code></td><td>1 排队 / 2 运行 / 4 成功 / 5 失败 / 6 取消；3–5 秒一轮</td></tr><tr><td>拉超分参数</td><td><code>canvas_upscale_config(kind=video)</code></td><td>超分模型与生视频模型<strong>不是一套</strong></td></tr><tr><td>超分</td><td><code>canvas_upscale_video</code></td><td>按倍数 <code>scale=2/4</code> 或按清晰度 <code>target_resolution=1080p/2K/4K</code>，<strong>二选一</strong></td></tr><tr><td>配音配乐</td><td><code>canvas_audio_model_list</code> → <code>canvas_generate_audio</code></td><td><code>mode=audio</code> 用音频模型，<code>mode=music</code> 用音乐模型；音乐要定 <code>lyrics_mode</code></td></tr><tr><td>提示词优化</td><td><code>canvas_gen_content_model_list</code> → <code>canvas_optimize_prompt</code></td><td>产物是<strong>文本</strong>，喂给下游视频模型用</td></tr><tr><td>图生 3D</td><td><code>canvas_3d_model_list</code> → <code>canvas_generate_3d</code></td><td>单图/多图模型 ID 不同，不可混用；参考图必须是<strong>已入库媒资 ID</strong></td></tr><tr><td>场次批量</td><td><code>shotlist_model_list</code> / <code>shotlist_manage</code> / <code>shotlist_generate_video</code> / <code>shotlist_get_result</code></td><td>配置写进 <code>extra.gen_config</code>；进度分 image / video / audio 三条独立查</td></tr><tr><td>场次超分</td><td><code>shotlist_upscale_video</code>（倍数 2/4）</td><td>与画布超分不是同一入口</td></tr><tr><td>资产识别</td><td><code>shotlist_recognize</code></td><td>符号分词：<code>【角色】</code>走图片、<code>&lt;音色&gt;</code>走音频</td></tr><tr><td>整片流水</td><td>技能 <code>workrally-brand-film-pipeline</code></td><td>广告走 <code>agency-ad-preproduction</code>，剧集走 <code>short-drama-script-authoring</code></td></tr><tr><td>风格</td><td>技能 <code>asset-style-selector</code></td><td>风格库里选，选定后只写中英提示词，不自动生成</td></tr><tr><td>后期</td><td>技能 <code>ffmpeg-burn-subtitles-pil</code></td><td>无 <code>libass</code> 时用 PIL 渲透明 PNG + 单次 overlay</td></tr><tr><td>验收</td><td>技能 <code>workrally-asset-qc</code></td><td>串行下载 + 完整性校验 + 四角审计 + 总览</td></tr></tbody></table>
+<h2 id="3-六种驱动模式-选错等于白花钱-">3. 六种驱动模式（选错等于白花钱）</h2>
+<table><thead><tr><th>模式</th><th>你要给什么</th><th>适用</th></tr></thead><tbody><tr><td>Text</td><td>提示词（可加单图）</td><td>纯文生视频 / 单图驱动</td></tr><tr><td>FirstLastFrame</td><td>首帧 / 尾帧</td><td>镜头衔接、指定起止画面</td></tr><tr><td>SubjectToVideo</td><td>参考主体（图/视频/音频/文档）</td><td>角色、产品固定形象</td></tr><tr><td>VideoEdit</td><td>原视频 + 参考图（<strong>只吃图片</strong>）</td><td>改已有镜头</td></tr><tr><td>SmartEdit</td><td>源片（提示词可空）</td><td>智能编辑，模型决定改法</td></tr><tr><td>ExtendVideo</td><td>源片 + 延长秒数</td><td>续时长</td></tr></tbody></table>
+<p>样片（draft）：仅 <code>support_draft=true</code> 的模型可用。生成样片 <code>draft={enable:true}</code> + 低分辨率；转正片仍用该模型 + <code>draft={draft_id:&lt;样片素材ID&gt;}</code> + 高分辨率。</p>
+<h2 id="4-十步流水">4. 十步流水</h2>
+<pre><code>① 定需求剧本   概要 / 剧本 → 逐镜文字分镜（先出 Markdown 给人看）
+② 定风格       风格库选一套，写成中英提示词模板，全片锁死
+③ 定资产       角色 CHAR / 道具 PROP / 场景 SC（场景另出一张顶视图）
+④ 定空间       layout 只给空间关系，不参与最终风格
+⑤ 出关键帧     按分镜逐镜出图（模型 ID 先拉；同批 ≤4 个任务，间隔 sleep）
+⑥ 出视频       选定驱动模式 + 时长 + 分辨率；付费，先确认再提交
+⑦ 查进度       轮询 task，失败即时重提（别整批重跑）
+⑧ 超分        按清晰度或倍数；源片时长/帧数/分辨率有上限，不满足会被跳过
+⑨ 声音        台词（原词对白）/ 音效 / 音乐；默认先原生音效再决定配乐
+⑩ 成片        烧字幕 → 混音 → 拼片（标题板+正片+片尾板）→ 打包归档</code></pre>
+<h2 id="5-声音与字幕-默认口径-">5. 声音与字幕（默认口径）</h2>
+<ul><li>默认：<strong>原生音效 + 原词对白 + 不要音乐</strong>。要配乐再单独说。</li><li>字幕走本机：本机 <code>ffmpeg</code> 常缺 <code>libass</code>/<code>subtitles</code>/<code>drawtext</code>，方案是 <strong>PIL 渲染带透明通道的 PNG 字幕层 → 单次 overlay</strong>。</li><li>多段对白按时间轴排布成双语字幕；静音视频用四轨混音；侧链闪避不可用就用固定电平差替代。</li></ul>
+<h2 id="6-视频侧专属的坑">6. 视频侧专属的坑</h2>
+<ol><li><strong>付费确认是硬门禁</strong>：会话内第一次生视频前必须报模型 + 模式 + 时长 + 分辨率 + 条数，拿到明确同意再提交；换模型要再确认。</li><li><strong>别默认挑贵模型、别擅自加大时长或条数</strong>。</li><li><strong>模型 ID 必须动态拉</strong>（生视频、超分、音频、3D、提示词优化各拉各的，互不通用）。</li><li><strong>超分与生成不是一套模型</strong>：<code>canvas_upscale_config</code> 的字段才能填超分。</li><li><strong>按倍数与按清晰度互斥</strong>：<code>scale</code> 和 <code>target_resolution</code> 只能给一个。</li><li><strong>超分有输入上限</strong>：源片时长、总帧数、分辨率、体积超限则该条不提交，要先自查。</li><li><strong><code>VideoEdit</code> 只吃图片参考</strong>，给视频/音频会被拒。</li><li><strong>音视频是私有读</strong>：媒资 URL 是带签名的临时地址（约 10 小时），过期要重新取。</li><li><strong>首尾帧一致性</strong>优先用同一个角色/场景资产，别每次重新描述形象。</li><li><strong>Agent 只用列出的工具</strong>：关键帧动效、后期配音、剧本助手等未列出的能力走 Web 端，别硬调。</li></ol>
+<h2 id="7-图像版-视频版-对照">7. 图像版 ⇄ 视频版 对照</h2>
+<table><thead><tr><th>维度</th><th>图像链路</th><th>视频链路</th></tr></thead><tbody><tr><td>基本单位</td><td>一张图</td><td>一个镜头（秒 + 帧）</td></tr><tr><td>核心难题</td><td>风格一致、字要对</td><td><strong>时间一致</strong>（首尾帧/主体）+ 风格一致</td></tr><tr><td>成本控制</td><td>批量提交、4K 才贵</td><td>先样片后正片、先低分辨率后超分</td></tr><tr><td>迭代方式</td><td>重出单张</td><td>重出单镜，不要整片重跑</td></tr><tr><td>后期</td><td>中文叠加、调色、毫米排版</td><td>字幕烧制、混音、拼接、超分</td></tr><tr><td>交付</td><td>版面 / 图纸 / 素材包</td><td>成片 + 素材 + 字幕 + 台账</td></tr></tbody></table>
+<h2 id="8-起手式清单-视频项目-">8. 起手式清单（视频项目）</h2>
+<pre><code>1) 拉视频模型配置 → 落盘成 JSON（别硬编码）
+2) 需求/剧本 → 逐镜文字分镜（Markdown 先给人确认）
+3) 定风格 + 写提示词模板（中英各一份）
+4) 出角色/道具/场景资产（参考图先上传拿公网地址）
+5) 出关键帧 → 逐镜确认 → 再进视频
+6) 报参数拿付费确认 → 提交视频 → 轮询 → 失败单条重提
+7) 超分（按清晰度或倍数）→ 声音（台词/音效/音乐）
+8) 字幕烧制 + 混音 + 拼片
+9) QC（完整性校验 + 四角审计 + 总览）→ 台账 → 打包</code></pre>
+<h2 id="两版对照一页速记">两版对照一页速记</h2>
+<table><thead><tr><th>维度</th><th>图像 / 素材链路</th><th>AIGC 视频链路</th></tr></thead><tbody><tr><td>基本单位</td><td>一张图 / 一块版面</td><td>一个镜头（秒 + 帧）</td></tr><tr><td>核心难题</td><td>风格一致、中文不许出现在 AI 画面里</td><td>时间一致（首尾帧 / 参考主体）+ 风格一致</td></tr><tr><td>成本控制</td><td>批量提交，只有高分辨率才贵</td><td>先样片后正片，先低分辨率后超分</td></tr><tr><td>迭代</td><td>重出单张</td><td>重出单镜，不整片重跑</td></tr><tr><td>后期</td><td>中文叠加、调色、毫米排版、打包</td><td>字幕烧制、混音、拼接、超分</td></tr><tr><td>交付</td><td>版面 / 图纸 / 素材包 + 台账</td><td>成片 + 素材 + 字幕 + 台账</td></tr></tbody></table><hr><p style="color:var(--mut);font-size:13px">生成于本机 · 结构可自由替换占位符 · 仅供工程参考</p></main></body></html>
